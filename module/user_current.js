@@ -1,9 +1,11 @@
-// 当前登录用户信息（角色、姓名、账号等），可用于校验 Cookie 是否有效
+// 当前登录用户信息（别名接口，映射到手机端 zhixuebao/base/common/getUserInfo）
+// 参数：token（必填）、user_id（可选）
 module.exports = (params, useAxios) => {
   return useAxios({
-    url: '/container/getCurrentUser',
+    url: '/zhixuebao/base/common/getUserInfo',
     method: 'GET',
-    needToken: false,
-    cookie: params.cookie,
+    params: {},
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

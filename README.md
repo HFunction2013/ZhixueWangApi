@@ -1,6 +1,6 @@
 # ZhixueWangApi
 
-智学网（Zhixuewang）Node.js 版学生成绩 API 服务
+智学网（Zhixuewang）手机端协议 Node.js API 服务
 
 [![](https://img.shields.io/badge/Author-HFunction2013-blueviolet?style=for-the-badge '作者')](https://github.com/HFunction2013)
 ![](https://img.shields.io/github/stars/HFunction2013/ZhixueWangApi.svg?style=for-the-badge&label=Star 'Star数量')
@@ -13,36 +13,99 @@
 ## 灵感来自
 
 - [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)：目录结构、动态路由、编程式入口与文档风格
-- [HFunction2013/zhixuewang-desktop](https://github.com/HFunction2013/zhixuewang-desktop)：已验证可用的智学网接口与签名方式
-- [HFunction2013/zhixue-mobile](https://github.com/HFunction2013/zhixue-mobile)：智学网 Android 客户端反编译研究（私有仓库）
+- [HFunction2013/zhixue-mobile](https://github.com/HFunction2013/zhixue-mobile)：智学网 Android 客户端（v1.8.2624 / versionCode 2624，包名 `com.iflytek.elpmobile.smartlearning`）反编译研究（私有仓库）
+- APK 内 native 库 `libPackageUtils.so` 的 JNI 反编译结果（`jniGetAppCode`、`jniAuthToken`、`jniEncryptPwd`、`jniCryptoRc4`）
+
+## 鉴权说明（已按手机端源码核对）
+
+**手机端不是网页端 Cookie 鉴权，也不是网页端 `/container/app/token/getToken` 的 `XToken` 机制。**
+本仓库已按 APK 实际代码改为手机端账号密码登录 + `token` 鉴权：
+
+### 1. 登录接口
+
+- 地址：`POST https://www.zhixue.com/container/app/login?`
+- 编码：`application/x-www-form-urlencoded`
+- 表单字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `loginName` | 登录账号 |
+| `password` | 明文密码经 native RC4 加密后的**小写十六进制**字符串 |
+| `description` | 固定 `"{'encrypt':['password']}"` |
+| `deviceMac` | 设备 MAC |
+| `deviceId` | 设备 ID |
+| `type` | 可选，例如 `edc` |
+| `autoLogin` | 可选，自动登录标记 |
+
+密码加密算法（对应 native `PackageUtils.jniEncryptPwd`）：
+
+```text
+password = hex( RC4( 明文密码, "iflytek_pass_edp" ) )   // 小写十六进制
+```
+
+> 与 native 实现保持一致，密文中若出现 `0x00` 字节会在该处截断后再转 hex。
+
+登录响应为统一网关包：
+
+```json
+{ "errorCode": 0, "errorInfo": "", "result": "<用户信息 JSON>", "success": true }
+```
+
+- `errorCode === 0` 表示成功；账号密码错误实测返回 `errorCode: 1002`、`errorInfo: "账号或密码错误"`。
+- `result`（可能为 JSON 字符串或对象）包含 `role`、`token`、`id`、`name`、`childrens`、`serverInfo` 等字段。
+- 本仓库 `/login` 会自动解析 `result` 中的 JSON，并在顶层补充 `body.token`（即 `result.token`）与 `body.userId`（即 `result.id`），后续接口直接使用即可。
+
+### 2. 已登录请求的 token 传递
+
+- 请求头 `sucUserToken: <token>`（手机端 OkHttp 拦截器写入）
+- 请求头 `userId: hex(RC4(userId, "iflytek_pass_edp"))`（手机端 `jniCryptoRc4` 加密后写入）
+- 请求参数 `token=<token>`：手机端 `RequestParams` 会自动把 `token` 加入 query 或表单，本仓库会自动完成注入
+- 也支持 `Authorization: Bearer <token>` 传入服务端；本仓库会转成上述手机端凭据
+
+### 3. 手机端公共请求头 / 签名
+
+所有请求（含登录）都会带上手机端 OkHttp 拦截器同款请求头：
+
+| 请求头 | 计算方式 |
+| --- | --- |
+| `authbizcode` | `jniGetAppCode(context)`，本包固定为 `0001` |
+| `authguid` | 随机 UUID |
+| `authtimestamp` | 毫秒时间戳 |
+| `authtoken` | `md5(authguid + authtimestamp + "iflytek!@#123student")` 小写 hex |
+| `deviceId` | `Base64(deviceId)`（Android `Base64.NO_WRAP`） |
+| `deviceMac` | `Base64(deviceMac)` |
+| `browserVersion` | `Android_<版本名>`（默认 `Android_1.8.2624`） |
+| `channelId` | `Android_<渠道号>`（默认 `Android_11000001`） |
+| `channel` | 渠道号（默认 `11000001`） |
+| `appName` | `com.iflytek.elpmobile.smartlearning` |
+| `resolution` | 分辨率（默认 `1080*1920`） |
+| `deviceType` | `android` |
+| `deviceName` | URL 编码后的设备名（可选） |
+| `appTag` / `sucAccessDeviceId` / `sucOriginAppKey` | 可选，可用环境变量或单次请求覆盖 |
+
+> 实测对真实网关发送以上签名头 + 错误密码调用 `/container/app/login?` 返回 `errorCode: 1002`；带签名头和无效 `token` 调用 `zhixuebao` 接口返回 `tokenstatus: timeout` 且空响应体，本仓库据此映射为 HTTP 401（消息含 `tokenstatus=timeout`）。
+
+### 4. 响应与错误约定
+
+- 所有接口返回上游原始响应体（`errorCode` / `errorInfo` / `result` / `success`），与 KuGouMusicApi 风格一致：HTTP 响应为 `{ status, body, headers }` 时 `body` 即上游响应。
+- 缺少 `token`：HTTP `401`，`{ code: 401, msg: "缺少登录 token，请先调用 /login 获取 token", data: null }`
+- 上游 `tokenstatus` 失效或空响应体、上游 302/401/403、返回 HTML 登录页：HTTP `401`
+- 上游其他 HTTP 错误 / 网络错误：HTTP `502`
 
 ## 环境要求
 
 需要 NodeJS 18+ 环境
 
-## 工作原理
-
-复用浏览器中登录智学网（www.zhixue.com）后的会话 Cookie，由服务端按网页端规则生成 `authbizcode/authguid/authtimestamp/authtoken` 签名头、自动获取并缓存 `XToken`，再调用智学网官方学生成绩接口（`zxbReport` / `zhixuebao` / `container`）。
-
-## 免责声明
-
-> 1. 本项目仅供学习与技术交流，仅用于查询**你自己合法账号**的成绩，请勿用于商业行为或非法用途。
-> 2. 本项目不提供任何账号、Cookie 或学生数据；所有数据均来自智学网官方接口，版权归原平台所有。
-> 3. **禁止在违反当地法律法规的情况下使用本项目。** 使用本项目产生的任何直接或间接责任由使用者承担。
-> 4. 接口来自智学网公开网页端/App 端，若官方调整接口导致部分功能不可用，欢迎反馈。
-> 5. 如果官方平台觉得本项目不妥，可联系本项目更改或移除。
-
-### 安装
+## 安装与配置
 
 ```shell
 git clone https://github.com/HFunction2013/ZhixueWangApi.git
 cd ZhixueWangApi
 npm install
+cp .env.example .env
 ```
 
-### 配置
-
-复制 `.env.example` 为 `.env`（可选）：
+`.env` 可配置项：
 
 ```env
 PORT=3000
@@ -51,108 +114,111 @@ ZHIXUE_BASE_URL=https://www.zhixue.com
 ZHIXUE_TIMEOUT=30000
 ZHIXUE_PROXY=
 ZHIXUE_CACHE_TTL=120
+ZHIXUE_AUTH_SALT=iflytek!@#123student
+ZHIXUE_DEVICE_ID=zhixuewang-api
+ZHIXUE_DEVICE_MAC=00:00:00:00:00:00
+ZHIXUE_APP_VERSION=1.8.2624
+ZHIXUE_CHANNEL=11000001
+ZHIXUE_APP_TAG=
+ZHIXUE_DEVICE_TYPE=android
+ZHIXUE_DEVICE_NAME=
+ZHIXUE_RESOLUTION=1080*1920
+ZHIXUE_ACCESS_DEVICE_ID=
+ZHIXUE_SSO_KEY=
 ```
 
-### 运行
+运行：
 
 ```shell
 npm start
-```
-
-服务器启动默认端口为 3000。修改端口 / 监听地址：
-
-```shell
+# 或指定端口/监听地址
 PORT=4000 npm start
 HOST=127.0.0.1 npm start
-# 或
-node app.js --port=4000 --host=127.0.0.1
-```
-
-### 代理配置
-
-```shell
+# 代理
 ZHIXUE_PROXY=http://127.0.0.1:7890 npm start
-# 或
-node app.js --proxy=http://127.0.0.1:7890
 ```
 
-### Docker
+Docker：
 
 ```shell
 docker build -t zhixuewangapi .
 docker run -d --name zhixuewangapi -p 3000:3000 zhixuewangapi
 ```
 
-### 登录态 / Cookie 传递方式
-
-所有接口都通过 Cookie 识别智学网会话（在浏览器登录 `www.zhixue.com` 后复制完整 Cookie，至少包含 `loginUserName` 等字段）。支持三种传法：
-
-1. 请求头：`Cookie: loginUserName=13800138000; ...`
-2. URL/请求体参数：`cookie=loginUserName=13800138000; ...`（或 JSON 对象）
-3. 请求头：`Authorization: loginUserName=13800138000; ...`
-
-服务端会自动根据 `loginUserName` 派生 `uname`，并自动获取/缓存 `XToken`（25 分钟），无需手动传 token。
-
 ## 接口列表
 
-所有接口返回智学网上游原始响应体（包含 `errorCode`、`result` 等字段），与 KuGouMusicApi 一致。登录失效或上游返回 HTML 登录页时，返回 HTTP `401` 且 body 为 `{ code: 401, msg: '登录状态已失效，请重新登录', data: null }`。
+所有需要登录的接口都支持以下传参方式（任选其一）：
+
+1. query / JSON body / form body 传 `token` 与 `user_id`（`userId` 亦可）
+2. 请求头 `Authorization: Bearer <token>` + query/body 的 `user_id`
+
+手机端会额外要求 `user_id` 用来生成 RC4 加密的 `userId` 请求头，建议登录后把 `/login` 返回的 `token`、`userId` 一并带上。
 
 ### 账号
 
-| 接口 | 方法 | 参数 | 说明 |
+| 接口 | 方法 | 关键参数 | 说明 |
 | --- | --- | --- | --- |
-| `/token` | GET | `cookie` | 获取当前会话 XToken |
-| `/user/current` | GET | `cookie` | 当前登录用户信息（校验 Cookie 是否有效） |
-| `/user/account` | GET | `cookie` | 学生账号基础信息（姓名/学校/班级） |
-| `/user/info` | POST | `cookie` | 学生扩展信息 |
+| `/login` | POST | `login_name`、`password`、可选 `type`/`auto_login`/`device_id`/`device_mac` | 手机端登录（`POST /container/app/login?`），返回 `token` / `userId` |
+| `/logoff` | POST | `token`、可选 `custom_config` | 手机端退出登录（`POST /container/app/login/logoff`） |
+| `/user/info` | GET | `token`、`user_id` | 当前用户信息（手机端 `GET /zhixuebao/base/common/getUserInfo`） |
+| `/user/current` | GET | `token`、`user_id` | 当前用户信息别名，映射到同上接口 |
+| `/user/account` | GET | `token`、`user_id` | 账号基础信息别名，映射到同上接口 |
 
-### 考试 / 作业报告（zxbReport）
+### 考试 / 作业报告
 
-| 接口 | 方法 | 参数 | 说明 |
+| 接口 | 方法 | 关键参数 | 上游接口 | 说明 |
+| --- | --- | --- | --- | --- |
+| `/exam/list` | POST | `token`、`report_type`(exam/homework)、`page_index`、`page_size`、`actual_position`、`children_id`、`subject_code`、`exam_name` | `POST /zhixuebao/report/getPageAllExamList` | 手机端原生考试/作业报告列表 |
+| `/homework/list` | POST | `token`、`page_index`、`page_size`、`subject_code`、`children_id` | `POST /zhixuebao/report/getPageAllExamList`（`reportType=homework`） | 手机端原生作业列表 |
+| `/exam/paper/analysis` | GET | `token`、`paper_id`、`children_id` | `GET /zhixuebao/report/getPaperAnalysis` | 手机端原生单科逐题解析 |
+| `/legacy/recent/exam` | POST | `token`、`exam_id`、`children_id` | `POST /zhixuebao/report/getRecentAllExamInfo` | 手机端原生的最近考试信息（保留旧路由名） |
+| `/exam/report/main` | POST | `token`、`exam_id`、`children_id` | `POST /zxbReport/report/exam/getReportMain` | 主报告（zxbReport 网关同样接受手机端 token） |
+| `/exam/check/sheet` | POST | `token`、`exam_id`、`paper_id` | `POST /zxbReport/report/paper/getCheckSheet` | 单科答题卡 |
+| `/exam/subject/diagnosis` | POST | `token`、`exam_id` | `POST /zxbReport/report/exam/getSubjectDiagnosis` | 学科诊断与点评 |
+| `/exam/points` | POST | `token`、`exam_id`、`paper_id` | `POST /zxbReport/report/paper/getExamPointsAndScoringAbility` | 知识点掌握与得分能力 |
+| `/exam/level/trend` | POST | `token`、`exam_id`、`page_size` | `POST /zxbReport/report/exam/getLevelTrend` | 总成绩等第趋势 |
+| `/paper/level/trend` | POST | `token`、`exam_id`、`paper_id`、`page_size` | `POST /zxbReport/report/paper/getPaperLevelTrend` | 单科等第趋势 |
+
+### 旧版 / H5 接口（保留兼容）
+
+| 接口 | 方法 | 关键参数 | 上游接口 |
 | --- | --- | --- | --- |
-| `/exam/list` | GET/POST | `cookie`, `report_type`(exam/homework), `page_index`, `page_size`, `actual_position` | 考试 / 作业报告列表 |
-| `/exam/report/main` | GET/POST | `cookie`, `exam_id` | 主报告：总分、各科得分、满分、等第、排名 |
-| `/exam/check/sheet` | GET/POST | `cookie`, `exam_id`, `paper_id` | 单科答题卡：逐题得分、答案、解析、图片 |
-| `/exam/subject/diagnosis` | GET/POST | `cookie`, `exam_id` | 学科诊断与点评 |
-| `/exam/paper/analysis` | GET | `cookie`, `exam_id`, `paper_id` | 单科逐题解析（`result` 为 JSON 字符串） |
-| `/exam/points` | GET/POST | `cookie`, `exam_id`, `paper_id` | 知识点掌握程度与得分能力 |
-| `/exam/level/trend` | GET/POST | `cookie`, `exam_id`, `page_size` | 总成绩等第趋势 |
-| `/paper/level/trend` | GET/POST | `cookie`, `exam_id`, `paper_id`, `page_size` | 单科等第趋势 |
-| `/homework/list` | GET | `cookie`, `page_index`, `page_size`, `subject_code` | 作业列表（H5 接口，家长账号可用） |
+| `/legacy/academic/year` | GET | `token` | `/zhixuebao/base/common/academicYear` |
+| `/legacy/exam/list` | GET | `token`、`page_index`、`page_size`、`start_school_year`、`end_school_year` | `/zhixuebao/report/exam/getUserExamList` |
+| `/legacy/report/main` | GET | `token`、`exam_id` | `/zhixuebao/report/exam/getReportMain` |
+| `/legacy/check/sheet` | GET | `token`、`exam_id`、`paper_id` | `/zhixuebao/report/checksheet/` |
+| `/legacy/error/book` | GET | `token`、`exam_id`、`paper_id` | `/zhixuebao/report/paper/getLostTopicAndAnalysis` |
+| `/legacy/base/info` | GET | `token` | `/zhixuebao/report/exam/reportList/baseInfo` |
 
-### 旧版接口（zhixuebao）
-
-| 接口 | 方法 | 参数 | 说明 |
-| --- | --- | --- | --- |
-| `/legacy/academic/year` | GET | `cookie` | 学年列表 |
-| `/legacy/exam/list` | GET | `cookie`, `page_index`, `page_size`, `start_school_year`, `end_school_year` | 按学年分页的考试列表 |
-| `/legacy/recent/exam` | GET | `cookie`, `start_school_year`, `end_school_year` | 最近一次考试 |
-| `/legacy/report/main` | GET | `cookie`, `exam_id` | 旧版主报告 |
-| `/legacy/check/sheet` | GET | `cookie`, `exam_id`, `paper_id` | 旧版答题卡 |
-| `/legacy/error/book` | GET | `cookie`, `exam_id`, `paper_id` | 错题本（失分题目与解析） |
-| `/legacy/base/info` | GET | `cookie` | 报告列表基础配置（是否支持作业等） |
-
-> 提示：所有接口均支持 `no_cache=1` 或 `timestamp=...` 绕过 2 分钟响应缓存；同时支持 GET/POST（参数可放在 query、JSON body 或 form body 中）。
+> 注：上述接口中，`/exam/list`、`/homework/list`、`/exam/paper/analysis`、`/legacy/recent/exam`、`/user/info` 为 APK 内确认的原生手机端路径；其余 `zxbReport` / 旧 `zhixuebao` 路径为 H5/旧报告页路由，实测网关接受同一套手机端签名头与 token（无效 token 同样返回 `tokenstatus: timeout`）。
+>
+> 所有接口支持 `no_cache=1` 或 `timestamp=...` 绕过默认 2 分钟响应缓存；支持 GET/POST（参数可放 query、JSON body 或 form body）。
 
 ### 调用示例
 
 ```shell
-# 当前用户
-curl 'http://localhost:3000/user/current' \
-  -H 'Cookie: loginUserName=13800138000; ...'
-
-# 考试列表（POST + query 传 cookie）
-curl -X POST 'http://localhost:3000/exam/list?cookie=loginUserName%3D13800138000%3B%20...' \
+# 1. 登录（密码传明文，API 内部做 native RC4 加密）
+curl -X POST 'http://localhost:3000/login' \
   -H 'Content-Type: application/json' \
-  -d '{"report_type":"exam","page_index":1,"page_size":20}'
+  -d '{"login_name":"13800138000","password":"your-password"}'
+# 响应 body.token、body.userId 用于后续请求
 
-# 主报告
-curl 'http://localhost:3000/exam/report/main?exam_id=xxx' \
-  -H 'Cookie: loginUserName=13800138000; ...'
+# 2. 考试列表
+curl -X POST 'http://localhost:3000/exam/list' \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"<token>","user_id":"<userId>","report_type":"exam","page_index":1,"page_size":20}'
 
-# 作业列表（家长账号可用）
-curl 'http://localhost:3000/homework/list?page_index=1&page_size=10' \
-  -H 'Cookie: loginUserName=13800138000; ...'
+# 3. 单科逐题解析（GET）
+curl 'http://localhost:3000/exam/paper/analysis?paper_id=xxx&token=<token>&user_id=<userId>'
+
+# 4. 使用 Authorization Bearer
+curl 'http://localhost:3000/user/info?user_id=<userId>' \
+  -H 'Authorization: Bearer <token>'
+
+# 5. 退出登录
+curl -X POST 'http://localhost:3000/logoff' \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"<token>"}'
 ```
 
 ## 编程式调用
@@ -160,14 +226,22 @@ curl 'http://localhost:3000/homework/list?page_index=1&page_size=10' \
 ```js
 const api = require('./main');
 
-const cookie = 'loginUserName=13800138000; ...';
+const login = await api.login({
+  login_name: '13800138000',
+  password: 'your-password',
+});
+const { token, userId } = login.body;
 
-const user = await api.user_current({ cookie });
-const list = await api.exam_list({ cookie, report_type: 'exam', page_index: 1, page_size: 20 });
+const list = await api.exam_list({
+  token,
+  user_id: userId,
+  report_type: 'exam',
+  page_index: 1,
+  page_size: 20,
+});
 const examId = list.body.result.examInfoList[0].examId;
-const report = await api.exam_report_main({ cookie, exam_id: examId });
-
-console.log(report.body.result);
+const paper = await api.exam_paper_analysis({ token, user_id: userId, paper_id: 'xxx' });
+console.log(paper.body.result);
 ```
 
 ## 项目结构
@@ -176,22 +250,22 @@ console.log(report.body.result);
 .
 ├── app.js               # CLI 入口（读取 --proxy= 等参数后启动服务）
 ├── index.js             # 服务启动入口（require('./app')）
-├── server.js            # Express 服务：动态路由、Cookie 解析、缓存、错误处理
+├── server.js            # Express 服务：动态路由、token/user_id 解析、缓存、错误处理
 ├── main.js              # 编程式 API 入口（不经 HTTP 直接调用各接口）
 ├── interface.d.ts       # TypeScript 类型声明
 ├── module/              # API 模块：文件名下划线转路由斜杠（exam_list.js → /exam/list）
-│   ├── token.js
-│   ├── user_current.js / user_account.js / user_info.js
-│   ├── exam_list.js / exam_report_main.js / exam_check_sheet.js ...
-│   └── legacy_academic_year.js ...
+│   ├── login.js / logoff.js
+│   ├── user_info.js / user_current.js / user_account.js
+│   ├── exam_list.js / homework_list.js / exam_paper_analysis.js / legacy_recent_exam.js
+│   └── exam_report_main.js / exam_check_sheet.js / legacy_*.js ...
 ├── util/
-│   ├── request.js       # 请求封装：签名头、XToken 缓存、Cookie、错误映射
-│   ├── crypto.js        # MD5 / UUID / auth 签名
-│   ├── util.js          # Cookie 解析与工具
+│   ├── request.js       # 手机端请求封装：auth 签名头、设备头、RC4 userId、token 注入、错误映射
+│   ├── crypto.js        # MD5 / UUID / Base64 / RC4（密码与 userId 加密）/ auth 签名
+│   ├── util.js          # 参数工具
 │   ├── apicache.js      # 内存响应缓存
 │   └── runtime.js       # CLI 参数与环境变量、代理配置
 ├── public/index.html    # 简单接口索引页
-├── test/api.test.js     # 离线测试（本地假上游校验签名/XToken/缓存/路由）
+├── test/api.test.js     # 离线测试（本地假上游校验手机端登录/签名/RC4/缓存/路由）
 ├── Dockerfile
 ├── .env.example
 └── .github/workflows/ci.yml
@@ -203,7 +277,15 @@ console.log(report.body.result);
 npm test
 ```
 
-测试完全离线：在本地启动假智学网上游，校验签名算法、XToken 自动获取与缓存、Cookie `uname` 派生、路由分发、响应缓存与 401 错误映射。
+测试完全离线：在本地启动假智学网上游，校验手机端登录表单与 RC4 密码加密、auth 签名头、Base64 设备头、`sucUserToken`/`userId` RC4 请求头、token 自动注入 query/表单、响应缓存、401/404 错误映射。
+
+## 免责声明
+
+> 1. 本项目仅供学习与技术交流，仅用于查询**你自己合法账号**的成绩，请勿用于商业行为或非法用途。
+> 2. 本项目不提供任何账号或学生数据；所有数据均来自智学网官方接口，版权归原平台所有。
+> 3. **禁止在违反当地法律法规的情况下使用本项目。** 使用本项目产生的任何直接或间接责任由使用者承担。
+> 4. 接口来自智学网 Android 客户端，若官方调整接口导致部分功能不可用，欢迎反馈。
+> 5. 如果官方平台觉得本项目不妥，可联系本项目更改或移除。
 
 ## License
 

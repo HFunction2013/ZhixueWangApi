@@ -1,13 +1,15 @@
-// 旧版最近一次考试
-// 参数：start_school_year、end_school_year
+// 最近一次考试（手机端原生接口：POST https://www.zhixue.com/zhixuebao/report/getRecentAllExamInfo）
+// 参数：exam_id（可选）、children_id（家长账号子用户 id，可选）
 module.exports = (params, useAxios) => {
+  const data = {};
+  const childrenId = params.children_id ?? params.childrenId;
+  if (childrenId !== undefined && childrenId !== null && childrenId !== '') data.childrenId = String(childrenId);
+  data.examId = params.exam_id ?? params.examId ?? '';
   return useAxios({
-    url: '/zhixuebao/report/exam/getRecentExam',
-    method: 'GET',
-    params: {
-      startSchoolYear: params.start_school_year ?? params.startSchoolYear ?? '',
-      endSchoolYear: params.end_school_year ?? params.endSchoolYear ?? '',
-    },
-    cookie: params.cookie,
+    url: '/zhixuebao/report/getRecentAllExamInfo',
+    method: 'POST',
+    data,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

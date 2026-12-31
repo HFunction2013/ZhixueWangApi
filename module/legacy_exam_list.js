@@ -11,6 +11,7 @@ module.exports = (params, useAxios) => {
       startSchoolYear: pick('start_school_year', 'startSchoolYear', ''),
       endSchoolYear: pick('end_school_year', 'endSchoolYear', ''),
     },
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

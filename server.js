@@ -3,7 +3,7 @@
  *
  * 基于 Express 构建：
  * - 自动扫描 `module/` 目录并注册路由（文件名下划线转斜杠，如 `exam_list.js` → `/exam/list`）
- * - 解析 Cookie（请求头 Cookie、query/body 中的 cookie 参数、Authorization 头）
+ * - 解析手机端登录凭证：query/body 的 `token`、`user_id`，或 `Authorization: Bearer <token>`
  * - 统一参数合并与错误响应（`{ code, msg, data }`，业务错误保留上游原始响应体）
  * - 提供内存缓存（默认 2 分钟，`ZHIXUE_CACHE_TTL` 可调，`no_cache=1` 或 `timestamp` 可绕过）
  *
@@ -14,9 +14,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 require('dotenv').config();
-const { cookieToJson } = require('./util/util');
 const { createRequest } = require('./util/request');
 const { createCache } = require('./util/apicache');
+const { md5 } = require('./util/crypto');
 
 function safeDecode(text) {
   try {
@@ -24,20 +24,6 @@ function safeDecode(text) {
   } catch (_) {
     return text;
   }
-}
-
-function parseCookieHeader(header) {
-  const cookies = {};
-  String(header || '')
-    .split(/;\s+/)
-    .forEach((pair) => {
-      const idx = pair.indexOf('=');
-      if (idx < 1) return;
-      const key = safeDecode(pair.slice(0, idx)).trim();
-      const value = safeDecode(pair.slice(idx + 1)).trim();
-      if (key) cookies[key] = value;
-    });
-  return cookies;
 }
 
 /**
@@ -84,18 +70,13 @@ async function constructServer(moduleDefs) {
       res.set({
         'Access-Control-Allow-Credentials': true,
         'Access-Control-Allow-Origin': CORS_ALLOW_ORIGIN || req.headers.origin || '*',
-        'Access-Control-Allow-Headers': 'Authorization,X-Requested-With,Content-Type,Cache-Control,XToken',
+        'Access-Control-Allow-Headers': 'Authorization,X-Requested-With,Content-Type,Cache-Control,token,user_id',
         'Access-Control-Allow-Methods': 'PUT,POST,GET,DELETE,OPTIONS',
         'Content-Type': 'application/json; charset=utf-8',
       });
     }
     if (req.method === 'OPTIONS') return res.status(204).end();
     return next();
-  });
-
-  app.use((req, _res, next) => {
-    req.cookies = parseCookieHeader(req.headers.cookie);
-    next();
   });
 
   app.use(express.json({ limit: '16mb', reviver: (key, value) => (key === '__proto__' ? undefined : value) }));
@@ -115,6 +96,7 @@ async function constructServer(moduleDefs) {
       data: {
         name: 'ZhixueWangApi',
         version: require('./package.json').version,
+        auth: 'mobile-token',
         endpoints: moduleDefinitions.map((d) => d.route),
       },
     });
@@ -124,42 +106,33 @@ async function constructServer(moduleDefs) {
 
   for (const moduleDef of moduleDefinitions) {
     app.use(moduleDef.route, async (req, res) => {
-      [req.query, req.body].forEach((item) => {
-        if (item && typeof item.cookie === 'string') {
-          item.cookie = cookieToJson(item.cookie);
-        }
-      });
-
-      const { cookie, ...queryParams } = req.query;
       const body = Buffer.isBuffer(req.body) ? { data: req.body } : req.body || {};
-      const merged = Object.assign(
-        Object.create(null),
-        { cookie: Object.assign(Object.create(null), req.cookies, cookie) },
-        queryParams,
-        body
-      );
+      const merged = Object.assign(Object.create(null), req.query, body);
 
       const authHeader = req.headers['authorization'];
-      if (authHeader) {
-        merged.cookie = { ...merged.cookie, ...cookieToJson(authHeader) };
+      if (authHeader && !merged.token) {
+        merged.token = String(authHeader).replace(/^Bearer\s+/i, '').trim();
       }
+      if (!merged.user_id && merged.userId) merged.user_id = merged.userId;
 
       const bypassCache = merged.no_cache === '1' || merged.no_cache === 'true' || merged.timestamp !== undefined;
-      const cacheKey = `${req.method}:${req.originalUrl}:${JSON.stringify(body)}:${JSON.stringify(merged.cookie)}`;
+      const authKey = md5(`${merged.token || ''}:${merged.user_id || ''}`);
+      const cacheKey = `${req.method}:${req.originalUrl}:${JSON.stringify(body)}:${authKey}`;
       if (!bypassCache) {
         const hit = cache.get(cacheKey);
         if (hit) return res.status(hit.status).send(hit.body);
       }
 
       try {
-        const moduleResponse = await moduleDef.module(merged, (config) => createRequest(config));
+        const moduleResponse = await moduleDef.module(merged, (config) =>
+          createRequest({
+            token: merged.token,
+            userId: merged.user_id,
+            ...config,
+          })
+        );
         console.log('[OK]', safeDecode(req.originalUrl));
 
-        const cookies = moduleResponse.cookie;
-        if (!merged.noCookie && Array.isArray(cookies) && cookies.length > 0) {
-          const suffix = req.protocol === 'https' ? '; PATH=/; SameSite=None; Secure' : '; PATH=/';
-          res.append('Set-Cookie', cookies.map((c) => `${c}${suffix}`));
-        }
         const status = Number.isInteger(moduleResponse.status) ? moduleResponse.status : 200;
         if (status === 200 && !bypassCache) cache.set(cacheKey, { status, body: moduleResponse.body });
         res.header(moduleResponse.headers || {}).status(status).send(moduleResponse.body);

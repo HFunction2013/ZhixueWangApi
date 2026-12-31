@@ -1,15 +1,16 @@
-// 单科逐题解析（接口 result 为 JSON 字符串）
-// 参数：exam_id、paper_id（必填）
+// 单科逐题解析（手机端原生接口：GET https://www.zhixue.com/zhixuebao/report/getPaperAnalysis）
+// 参数：paper_id（必填）、children_id（家长账号子用户 id，可选）
 module.exports = (params, useAxios) => {
+  const query = {};
+  const childrenId = params.children_id ?? params.childrenId;
+  if (childrenId !== undefined && childrenId !== null && childrenId !== '') query.childrenId = String(childrenId);
+  query.paperId = params.paper_id ?? params.paperId;
   return useAxios({
-    url: '/zxbReport/report/getPaperAnalysis',
+    url: '/zhixuebao/report/getPaperAnalysis',
     method: 'GET',
-    params: {
-      examId: params.exam_id ?? params.examId,
-      paperId: params.paper_id ?? params.paperId,
-    },
-    tokenInQuery: true,
+    params: query,
     timeout: 45000,
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

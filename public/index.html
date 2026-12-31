@@ -20,7 +20,12 @@
   <h2>接口列表</h2>
   <table id="endpoints"><thead><tr><th>路由</th></tr></thead><tbody></tbody></table>
   <h2>快速调用</h2>
-  <pre>curl 'http://localhost:3000/user/current' -H 'Cookie: loginUserName=...; ...'</pre>
+  <pre># 1) 登录获取 token / userId
+curl -X POST 'http://localhost:3000/login' -H 'Content-Type: application/json' \
+  -d '{"login_name":"13800138000","password":"your-password"}'
+
+# 2) 带 token 调用成绩接口
+curl 'http://localhost:3000/exam/list?token=YOUR_TOKEN&user_id=YOUR_USER_ID'</pre>
   <script>
     fetch('/').then(r => r.json()).then(({ data }) => {
       const tbody = document.querySelector('#endpoints tbody');

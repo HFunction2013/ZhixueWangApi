@@ -5,7 +5,7 @@ module.exports = (params, useAxios) => {
     url: '/zxbReport/report/exam/getSubjectDiagnosis',
     method: 'POST',
     data: { examId: params.exam_id ?? params.examId },
-    tokenInData: true,
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

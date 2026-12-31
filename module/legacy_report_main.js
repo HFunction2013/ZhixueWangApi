@@ -5,6 +5,7 @@ module.exports = (params, useAxios) => {
     url: '/zhixuebao/report/exam/getReportMain',
     method: 'GET',
     params: { examId: params.exam_id ?? params.examId },
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

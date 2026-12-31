@@ -4,7 +4,7 @@ module.exports = (params, useAxios) => {
     url: '/zhixuebao/report/exam/reportList/baseInfo',
     method: 'GET',
     params: {},
-    tokenInQuery: true,
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

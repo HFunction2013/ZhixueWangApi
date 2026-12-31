@@ -1,9 +1,11 @@
-// 学生账号基础信息（姓名 / 学校 / 班级），非学生账号返回空对象
+// 学生账号基础信息（别名接口，映射到手机端 zhixuebao/base/common/getUserInfo）
+// 参数：token（必填）、user_id（可选）
 module.exports = (params, useAxios) => {
   return useAxios({
-    url: '/container/container/student/account/',
+    url: '/zhixuebao/base/common/getUserInfo',
     method: 'GET',
-    needToken: false,
-    cookie: params.cookie,
+    params: {},
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

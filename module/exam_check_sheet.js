@@ -8,7 +8,7 @@ module.exports = (params, useAxios) => {
       examId: params.exam_id ?? params.examId,
       paperId: params.paper_id ?? params.paperId,
     },
-    tokenInData: true,
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

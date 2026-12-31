@@ -3,6 +3,7 @@ module.exports = (params, useAxios) => {
   return useAxios({
     url: '/zhixuebao/base/common/academicYear',
     method: 'GET',
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

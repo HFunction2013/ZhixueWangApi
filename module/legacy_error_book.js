@@ -9,6 +9,7 @@ module.exports = (params, useAxios) => {
       paperId: params.paper_id ?? params.paperId,
     },
     timeout: 45000,
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

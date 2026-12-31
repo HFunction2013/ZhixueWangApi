@@ -11,7 +11,7 @@ module.exports = (params, useAxios) => {
       pageIndex: Number(pick('page_index', 'pageIndex', 1)),
       pageSize: Number(pick('page_size', 'pageSize', 10)),
     },
-    tokenInData: true,
-    cookie: params.cookie,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };

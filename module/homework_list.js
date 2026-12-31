@@ -1,18 +1,21 @@
-// 作业报告列表（H5 报告页接口，家长账号也可用）
-// 参数：page_index=1、page_size=10、subject_code=''
+// 作业报告列表（手机端原生接口：POST https://www.zhixue.com/zhixuebao/report/getPageAllExamList，reportType=homework）
+// 参数：page_index=1、page_size=10、subject_code=''、children_id（家长账号子用户 id，可选）
 module.exports = (params, useAxios) => {
   const pick = (a, b, d) => (params[a] !== undefined && params[a] !== '' ? params[a] : params[b] !== undefined && params[b] !== '' ? params[b] : d);
+  const data = {};
+  const childrenId = params.children_id ?? params.childrenId;
+  if (childrenId !== undefined && childrenId !== null && childrenId !== '') data.childrenId = String(childrenId);
+  data.pageIndex = Number(pick('page_index', 'pageIndex', 1));
+  data.pageSize = Number(pick('page_size', 'pageSize', 10));
+  data.actualPosition = Number(pick('actual_position', 'actualPosition', 0));
+  data.reportType = 'homework';
+  const subjectCode = pick('subject_code', 'subjectCode', '');
+  if (subjectCode !== '') data.subjectCode = String(subjectCode);
   return useAxios({
-    url: '/zhixuebao/report/exam/getUserExamList',
-    method: 'GET',
-    params: {
-      reportType: 'homework',
-      pageIndex: Number(pick('page_index', 'pageIndex', 1)),
-      pageSize: Number(pick('page_size', 'pageSize', 10)),
-      subjectCode: pick('subject_code', 'subjectCode', ''),
-      searchName: '',
-    },
-    tokenInQuery: true,
-    cookie: params.cookie,
+    url: '/zhixuebao/report/getPageAllExamList',
+    method: 'POST',
+    data,
+    token: params.token,
+    userId: params.user_id ?? params.userId,
   });
 };
