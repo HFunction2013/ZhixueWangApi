@@ -1,0 +1,35 @@
+{
+  "name": "zhixuewangapi",
+  "version": "1.0.0",
+  "description": "智学网（Zhixuewang）Node.js 版学生成绩 API 服务，支持考试/作业报告、答题卡、学情诊断与等第趋势",
+  "main": "main.js",
+  "bin": "./app.js",
+  "types": "./interface.d.ts",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "nodemon --watch module --watch util --watch server.js --watch main.js app.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "zhixuewang",
+    "zhixue",
+    "智学网",
+    "iflytek",
+    "成绩查询",
+    "nodejs",
+    "express"
+  ],
+  "author": "HFunction2013",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.7.9",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}
