@@ -1,12 +1,13 @@
-// 考试 / 作业主报告：总分、各科得分、满分、等第与排名
-// 参数：exam_id（必填）、children_id（可选）
-// 说明：该接口沿用 zxbReport 路由（H5/旧报告页），已验证网关同样接受手机端 token 鉴权。
+// 主报告 / 指定考试完整信息（手机端原生接口：POST https://www.zhixue.com/zhixuebao/report/getRecentAllExamInfo）
+// APK 源码：paper/engine/network/a.java f7428j；NetworkManager.k0/j0
+// 参数：exam_id（可省略或传空字符串，返回最近考试）、children_id（家长账号子用户 id，可选）
 module.exports = (params, useAxios) => {
-  const data = { examId: params.exam_id ?? params.examId };
+  const data = {};
   const childrenId = params.children_id ?? params.childrenId;
   if (childrenId !== undefined && childrenId !== null && childrenId !== '') data.childrenId = String(childrenId);
+  data.examId = params.exam_id ?? params.examId ?? '';
   return useAxios({
-    url: '/zxbReport/report/exam/getReportMain',
+    url: '/zhixuebao/report/getRecentAllExamInfo',
     method: 'POST',
     data,
     token: params.token,

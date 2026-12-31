@@ -81,6 +81,19 @@ export interface ExamListParams extends BaseParams {
   subjectCode?: string;
 }
 
+export interface HomeworkListParams extends BaseParams {
+  page_index?: number | string;
+  page_size?: number | string;
+  subject_code?: string;
+  subjectCode?: string;
+}
+
+/** 主报告 / 指定考试完整信息（exam_id 可省略或传空） */
+export interface ExamReportMainParams extends BaseParams {
+  exam_id?: string;
+  examId?: string;
+}
+
 export interface ExamParams extends BaseParams {
   exam_id: string;
   examId?: string;
@@ -91,49 +104,60 @@ export interface ExamPaperParams extends BaseParams {
   paperId?: string;
 }
 
-export interface LevelTrendParams extends ExamParams {
-  page_size?: number;
+export interface BestAnswerParams extends ExamPaperParams {
+  exam_id?: string;
+  examId?: string;
+  topic_id: string;
+  topicId?: string;
+  topic_number_list?: string | string[];
+  topicNumberList?: string | string[];
 }
 
-export interface PaperLevelTrendParams extends ExamPaperParams {
-  page_size?: number;
+export interface PaperUrlParams extends BaseParams {
+  /** 默认 STU_ZXB_PAPER */
+  tag?: string;
 }
 
-export interface HomeworkListParams extends BaseParams {
-  page_index?: number | string;
-  page_size?: number | string;
-  subject_code?: string;
-  subjectCode?: string;
+export interface ScoreDistributionParams extends BaseParams {
+  topic_set_id: string;
+  topicSetId?: string;
 }
 
-export interface LegacyExamListParams extends BaseParams {
-  page_index?: number | string;
-  page_size?: number | string;
-  start_school_year?: string;
-  end_school_year?: string;
+export interface LostTopicsParams extends BaseParams {
+  topic_set_id?: string;
+  topicSetId?: string;
+  /** topic_set_id 的别名 */
+  paper_id?: string;
+  paperId?: string;
+}
+
+export interface ScoreGapParams extends BaseParams {
+  exam_id?: string;
+  examId?: string;
+}
+
+export interface KnowledgeRatioParams extends ExamPaperParams {
+  knowledge_code: string;
+  knowledgeCode?: string;
 }
 
 export function login(params: LoginParams): Promise<ApiResponse<LoginResponseBody>>;
 export function logoff(params: LogoffParams): Promise<ApiResponse>;
-export function user_current(params: BaseParams): Promise<ApiResponse>;
-export function user_account(params: BaseParams): Promise<ApiResponse>;
 export function user_info(params: BaseParams): Promise<ApiResponse>;
+export function exam_recent(params: BaseParams): Promise<ApiResponse>;
 export function exam_list(params: ExamListParams): Promise<ApiResponse>;
-export function exam_report_main(params: ExamParams): Promise<ApiResponse>;
-export function exam_check_sheet(params: ExamPaperParams): Promise<ApiResponse>;
-export function exam_subject_diagnosis(params: ExamParams): Promise<ApiResponse>;
-export function exam_paper_analysis(params: ExamPaperParams): Promise<ApiResponse>;
-export function exam_points(params: ExamPaperParams): Promise<ApiResponse>;
-export function exam_level_trend(params: LevelTrendParams): Promise<ApiResponse>;
-export function paper_level_trend(params: PaperLevelTrendParams): Promise<ApiResponse>;
 export function homework_list(params: HomeworkListParams): Promise<ApiResponse>;
-export function legacy_academic_year(params: BaseParams): Promise<ApiResponse>;
-export function legacy_exam_list(params: LegacyExamListParams): Promise<ApiResponse>;
-export function legacy_recent_exam(params: { exam_id?: string; examId?: string; children_id?: string; token?: string; user_id?: string }): Promise<ApiResponse>;
-export function legacy_report_main(params: ExamParams): Promise<ApiResponse>;
-export function legacy_check_sheet(params: ExamPaperParams): Promise<ApiResponse>;
-export function legacy_error_book(params: ExamPaperParams): Promise<ApiResponse>;
-export function legacy_base_info(params: BaseParams): Promise<ApiResponse>;
+export function exam_report_main(params: ExamReportMainParams): Promise<ApiResponse>;
+export function exam_paper_analysis(params: ExamPaperParams): Promise<ApiResponse>;
+export function exam_paper_best_answer(params: BestAnswerParams): Promise<ApiResponse>;
+export function exam_paper_url(params?: PaperUrlParams): Promise<ApiResponse>;
+export function exam_paper_score_rank(params: ExamPaperParams): Promise<ApiResponse>;
+export function exam_score_distribution(params: ScoreDistributionParams): Promise<ApiResponse>;
+export function exam_lost_topics(params: LostTopicsParams): Promise<ApiResponse>;
+export function exam_report_card(params: ExamParams): Promise<ApiResponse>;
+export function exam_score_gap(params: ScoreGapParams): Promise<ApiResponse>;
+export function exam_knowledge_category(params: ExamPaperParams): Promise<ApiResponse>;
+export function exam_knowledge_ratio(params: KnowledgeRatioParams): Promise<ApiResponse>;
 export function createRequest(options: Record<string, any>): Promise<ApiResponse>;
 export function buildMobileHeaders(options?: Record<string, any>): Record<string, string>;
 export function startService(): Promise<any>;

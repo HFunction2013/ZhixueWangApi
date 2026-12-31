@@ -1,7 +1,7 @@
 {
   "name": "zhixuewangapi",
   "version": "1.0.0",
-  "description": "智学网（Zhixuewang）Node.js 版学生成绩 API 服务，支持考试/作业报告、答题卡、学情诊断与等第趋势",
+  "description": "智学网（Zhixuewang）Node.js 版学生成绩 API 服务，支持考试/作业报告、单科解析、分数排名、失分题目与知识点分析",
   "main": "main.js",
   "bin": "./app.js",
   "types": "./interface.d.ts",

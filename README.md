@@ -83,7 +83,9 @@ password = hex( RC4( 明文密码, "iflytek_pass_edp" ) )   // 小写十六进�
 | `deviceName` | URL 编码后的设备名（可选） |
 | `appTag` / `sucAccessDeviceId` / `sucOriginAppKey` | 可选，可用环境变量或单次请求覆盖 |
 
-> 实测对真实网关发送以上签名头 + 错误密码调用 `/container/app/login?` 返回 `errorCode: 1002`；带签名头和无效 `token` 调用 `zhixuebao` 接口返回 `tokenstatus: timeout` 且空响应体，本仓库据此映射为 HTTP 401（消息含 `tokenstatus=timeout`）。
+> 实测对真实网关发送以上签名头 + 错误密码调用 `/container/app/login?` 返回 `errorCode: 1002`；带签名头和无效 `token` 调用 `www.zhixue.com/zhixuebao/*` 接口返回 `tokenstatus: timeout` 且空响应体，本仓库据此映射为 HTTP 401（消息含 `tokenstatus=timeout`）。
+>
+> 注意：`www.zhixue.com` 网关会在路由匹配前对任意 `/zhixuebao/*`、`/zxbReport/*` 路径统一返回 `tokenstatus: timeout`（包括不存在的路径），因此不能用无效 token 探测 `www.zhixue.com` 下某路径是否存在；这类接口以 APK 源码调用为准。`app.zhixue.com/study/*` 则按真实 HTTP 状态探测。
 
 ### 4. 响应与错误约定
 
@@ -111,6 +113,7 @@ cp .env.example .env
 PORT=3000
 HOST=
 ZHIXUE_BASE_URL=https://www.zhixue.com
+ZHIXUE_APP_BASE_URL=https://app.zhixue.com
 ZHIXUE_TIMEOUT=30000
 ZHIXUE_PROXY=
 ZHIXUE_CACHE_TTL=120
@@ -145,7 +148,7 @@ docker build -t zhixuewangapi .
 docker run -d --name zhixuewangapi -p 3000:3000 zhixuewangapi
 ```
 
-## 接口列表
+## 接口列表（已按 APK 源码全量核对）
 
 所有需要登录的接口都支持以下传参方式（任选其一）：
 
@@ -154,43 +157,55 @@ docker run -d --name zhixuewangapi -p 3000:3000 zhixuewangapi
 
 手机端会额外要求 `user_id` 用来生成 RC4 加密的 `userId` 请求头，建议登录后把 `/login` 返回的 `token`、`userId` 一并带上。
 
+> 反编译依据：`zhixue-mobile` 私有仓库，`com/iflytek/elpmobile/paper/engine/network/a.java`（端点常量，下称 `a.java`）与 `.../paper/engine/manager/NetworkManager.java`；登录/退出在 `.../smartlearning/network/b.java` 与 `.../smartlearning/manager/NetworkManager.java`。
+
 ### 账号
 
-| 接口 | 方法 | 关键参数 | 说明 |
-| --- | --- | --- | --- |
-| `/login` | POST | `login_name`、`password`、可选 `type`/`auto_login`/`device_id`/`device_mac` | 手机端登录（`POST /container/app/login?`），返回 `token` / `userId` |
-| `/logoff` | POST | `token`、可选 `custom_config` | 手机端退出登录（`POST /container/app/login/logoff`） |
-| `/user/info` | GET | `token`、`user_id` | 当前用户信息（手机端 `GET /zhixuebao/base/common/getUserInfo`） |
-| `/user/current` | GET | `token`、`user_id` | 当前用户信息别名，映射到同上接口 |
-| `/user/account` | GET | `token`、`user_id` | 账号基础信息别名，映射到同上接口 |
+| 接口 | 方法 | 关键参数 | 上游接口 | APK 源码 |
+| --- | --- | --- | --- | --- |
+| `/login` | POST | `login_name`、`password`、可选 `type`/`auto_login`/`device_id`/`device_mac` | `POST https://www.zhixue.com/container/app/login?` | `smartlearning/network/b.java f10255n`；manager `Z1` |
+| `/logoff` | POST | `token`、可选 `custom_config` | `POST https://www.zhixue.com/container/app/login/logoff` | `b.java I2`；manager `b2` |
+| `/user/info` | GET | `token`、`user_id` | `GET https://www.zhixue.com/zhixuebao/base/common/getUserInfo` | `a.java w1`；manager `f0` |
+
+> `/user/current`、`/user/account` 已移除（它们只是 `/user/info` 的别名，并无独立上游接口）。
 
 ### 考试 / 作业报告
 
-| 接口 | 方法 | 关键参数 | 上游接口 | 说明 |
-| --- | --- | --- | --- | --- |
-| `/exam/list` | POST | `token`、`report_type`(exam/homework)、`page_index`、`page_size`、`actual_position`、`children_id`、`subject_code`、`exam_name` | `POST /zhixuebao/report/getPageAllExamList` | 手机端原生考试/作业报告列表 |
-| `/homework/list` | POST | `token`、`page_index`、`page_size`、`subject_code`、`children_id` | `POST /zhixuebao/report/getPageAllExamList`（`reportType=homework`） | 手机端原生作业列表 |
-| `/exam/paper/analysis` | GET | `token`、`paper_id`、`children_id` | `GET /zhixuebao/report/getPaperAnalysis` | 手机端原生单科逐题解析 |
-| `/legacy/recent/exam` | POST | `token`、`exam_id`、`children_id` | `POST /zhixuebao/report/getRecentAllExamInfo` | 手机端原生的最近考试信息（保留旧路由名） |
-| `/exam/report/main` | POST | `token`、`exam_id`、`children_id` | `POST /zxbReport/report/exam/getReportMain` | 主报告（zxbReport 网关同样接受手机端 token） |
-| `/exam/check/sheet` | POST | `token`、`exam_id`、`paper_id` | `POST /zxbReport/report/paper/getCheckSheet` | 单科答题卡 |
-| `/exam/subject/diagnosis` | POST | `token`、`exam_id` | `POST /zxbReport/report/exam/getSubjectDiagnosis` | 学科诊断与点评 |
-| `/exam/points` | POST | `token`、`exam_id`、`paper_id` | `POST /zxbReport/report/paper/getExamPointsAndScoringAbility` | 知识点掌握与得分能力 |
-| `/exam/level/trend` | POST | `token`、`exam_id`、`page_size` | `POST /zxbReport/report/exam/getLevelTrend` | 总成绩等第趋势 |
-| `/paper/level/trend` | POST | `token`、`exam_id`、`paper_id`、`page_size` | `POST /zxbReport/report/paper/getPaperLevelTrend` | 单科等第趋势 |
+| 接口 | 方法 | 关键参数 | 上游接口（基址） | APK 源码 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `/exam/recent` | GET | 无业务参数 | `GET https://www.zhixue.com/zhixuebao/stu/report/exam/getRecentExamInfo` | `a.java x1`；manager `i1` | 首页最近考试信息 |
+| `/exam/list` | POST | `report_type`(exam/homework，默认 exam)、`page_index`、`page_size`、`actual_position`、`children_id`、`subject_code`、`exam_name` | `POST https://www.zhixue.com/zhixuebao/report/getPageAllExamList` | `a.java f7429k`；manager `i0` | 考试/作业报告列表 |
+| `/homework/list` | POST | `page_index`、`page_size`、`children_id`、`subject_code` 等 | `POST https://www.zhixue.com/zhixuebao/report/getPageAllExamList`（`reportType=homework`） | 同上 | 作业列表（复用列表接口） |
+| `/exam/report/main` | POST | `exam_id`（可省略或传空，返回最近考试）、`children_id` | `POST https://www.zhixue.com/zhixuebao/report/getRecentAllExamInfo` | `a.java f7428j`；manager `k0`/`j0` | 主报告 / 指定考试完整信息 |
+| `/exam/paper/analysis` | GET | `paper_id`、`children_id` | `GET https://www.zhixue.com/zhixuebao/report/getPaperAnalysis` | `a.java f7431m`；manager `L0` | 单科逐题解析 |
+| `/exam/paper/best/answer` | GET | `exam_id`、`topic_id`、`paper_id`、可选 `topic_number_list` | `GET https://www.zhixue.com/zhixuebao/report/paper/getBestAnswer` | `a.java f7434p`；manager `J` | 单题最佳答案 |
+| `/exam/paper/url` | GET | 可选 `tag`（默认 `STU_ZXB_PAPER`） | `GET https://app.zhixue.com/study/home/menu` | `a.java R0`；manager `d0`；`ExamPaperActivity` 传 `tag=STU_ZXB_PAPER` | 答题卡 / 原卷 H5 地址（取 `productParams.url` / `analysisUrl`） |
+| `/exam/paper/score/rank` | POST | `paper_id`、`children_id` | `POST https://app.zhixue.com/study/report/paper/getScoreAndRank` | `a.java B`；manager `I0` | 单科得分与排名（线上探测 200） |
+| `/exam/score/distribution` | GET | `topic_set_id`、`children_id` | `GET https://app.zhixue.com/study/newreport/paper/getScoreDistribution` | `a.java a0`；manager `l1` | 分数分布（线上路由存在，无效 token 返回 `errorCode:-1`） |
+| `/exam/lost/topics` | POST | `topic_set_id`（`paper_id` 可作为别名）、`children_id` | `POST https://app.zhixue.com/study/newreport/paper/getLostTopics` | `a.java u`；manager `K0` | 失分题目与解析（线上路由存在，无效 token 返回 `errorCode:-1`） |
+| `/exam/report/card` | POST | `exam_id`、`children_id` | `POST https://app.zhixue.com/study/newreport/paper/getReportCard` | `a.java i0`；manager `H` | 成绩报告卡（线上探测 200） |
+| `/exam/score/gap` | POST | `exam_id`、`children_id` | `POST https://app.zhixue.com/study/newreport/paper/getScoreGap` | `a.java E`；manager `m1` | 与目标分数差距（线上路由存在，无效 token 返回 `errorCode:-1`） |
+| `/exam/knowledge/category` | GET | `paper_id`、`children_id` | `GET https://app.zhixue.com/study/report/exam/getUserSubjectKnowledgeCategory` | `a.java x`；manager `I1` | 学科知识点分类（线上探测 200） |
+| `/exam/knowledge/ratio` | GET | `paper_id`、`knowledge_code`、`children_id` | `GET https://app.zhixue.com/study/report/exam/getUserSubjectKnowledgeRatio` | `a.java y`；manager `J1`（`knowledgeCode`） | 学科知识点掌握比例（线上探测 200） |
 
-### 旧版 / H5 接口（保留兼容）
+### 本次核对移除的旧接口
 
-| 接口 | 方法 | 关键参数 | 上游接口 |
-| --- | --- | --- | --- |
-| `/legacy/academic/year` | GET | `token` | `/zhixuebao/base/common/academicYear` |
-| `/legacy/exam/list` | GET | `token`、`page_index`、`page_size`、`start_school_year`、`end_school_year` | `/zhixuebao/report/exam/getUserExamList` |
-| `/legacy/report/main` | GET | `token`、`exam_id` | `/zhixuebao/report/exam/getReportMain` |
-| `/legacy/check/sheet` | GET | `token`、`exam_id`、`paper_id` | `/zhixuebao/report/checksheet/` |
-| `/legacy/error/book` | GET | `token`、`exam_id`、`paper_id` | `/zhixuebao/report/paper/getLostTopicAndAnalysis` |
-| `/legacy/base/info` | GET | `token` | `/zhixuebao/report/exam/reportList/baseInfo` |
+| 旧路由 | 原上游路径 | 处理原因 / 替代 |
+| --- | --- | --- |
+| `/exam/report/main`（原 zxbReport） | `/zxbReport/report/exam/getReportMain` | APK 无此调用；已改为手机端 `getRecentAllExamInfo` |
+| `/exam/check/sheet`、`/legacy/check/sheet` | `/zxbReport/report/paper/getCheckSheet`、`/zhixuebao/report/checksheet/` | APK 没有独立答题卡 JSON 接口；手机端通过 `/study/home/menu?tag=STU_ZXB_PAPER` 拿 H5 地址 → `/exam/paper/url` |
+| `/exam/subject/diagnosis` | `/zxbReport/report/exam/getSubjectDiagnosis` | APK 无此路径 |
+| `/exam/points` | `/zxbReport/report/paper/getExamPointsAndScoringAbility` | APK 无此路径；改用 `/exam/paper/score/rank`、`/exam/knowledge/category`、`/exam/knowledge/ratio`、`/exam/score/distribution` |
+| `/exam/level/trend`、`/paper/level/trend` | `/zxbReport/.../getLevelTrend` | APK 无此路径；APK 的 `study/newreport/paper/getChangTrend` 实测线上 404，暂不暴露 |
+| `/legacy/recent/exam` | `/zhixuebao/report/getRecentAllExamInfo`（旧路由名） | 并入 `/exam/report/main`；首页最近考试另提供 `/exam/recent` |
+| `/legacy/error/book` | `/zhixuebao/report/paper/getLostTopicAndAnalysis` | APK 无此路径；改用 `/exam/lost/topics`（`getLostTopics`） |
+| `/legacy/academic/year` | `/zhixuebao/base/common/academicYear` | APK 无此路径 |
+| `/legacy/base/info` | `/zhixuebao/report/exam/reportList/baseInfo` | APK 无此路径；APK 的 `study/report/getSupportHomeworkAndPriSubject` 实测 404，未收录 |
+| `/legacy/exam/list` | `/zhixuebao/report/exam/getUserExamList` | APK 无此路径；改用 `/exam/list` |
+| `/legacy/report/main` | `/zhixuebao/report/exam/getReportMain` | APK 无此路径；改用 `/exam/report/main` |
+| `/user/current`、`/user/account` | `/zhixuebao/base/common/getUserInfo` | 合并为 `/user/info` |
 
-> 注：上述接口中，`/exam/list`、`/homework/list`、`/exam/paper/analysis`、`/legacy/recent/exam`、`/user/info` 为 APK 内确认的原生手机端路径；其余 `zxbReport` / 旧 `zhixuebao` 路径为 H5/旧报告页路由，实测网关接受同一套手机端签名头与 token（无效 token 同样返回 `tokenstatus: timeout`）。
+> 另外，APK 源码中存在但 2026-12-31 实测线上返回 404 的端点未收录：`study/report/exam/getSummary`、`study/report/exam/getScoreAndRank`、`study/newreport/paper/getChangTrend`、`study/newreport/paper/getUserLevel`、`study/newreport/paper/getWrongTopics`、`study/report/getSupportHomeworkAndPriSubject`、`study/report/paper/getSummaryOfDifficulty`、`study/report/paper/getRatioContrast`；`study/report/paper/getLearnKnowledgeDetail` 探测结果不稳定（404/405），也暂未收录。
 >
 > 所有接口支持 `no_cache=1` 或 `timestamp=...` 绕过默认 2 分钟响应缓存；支持 GET/POST（参数可放 query、JSON body 或 form body）。
 
@@ -215,7 +230,14 @@ curl 'http://localhost:3000/exam/paper/analysis?paper_id=xxx&token=<token>&user_
 curl 'http://localhost:3000/user/info?user_id=<userId>' \
   -H 'Authorization: Bearer <token>'
 
-# 5. 退出登录
+# 5. 主报告 / 最近考试 / 答题卡 H5 入口
+curl -X POST 'http://localhost:3000/exam/report/main' \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"<token>","user_id":"<userId>","exam_id":"<examId>"}'
+curl 'http://localhost:3000/exam/recent?token=<token>&user_id=<userId>'
+curl 'http://localhost:3000/exam/paper/url?token=<token>&user_id=<userId>&tag=STU_ZXB_PAPER'
+
+# 6. 退出登录
 curl -X POST 'http://localhost:3000/logoff' \
   -H 'Content-Type: application/json' \
   -d '{"token":"<token>"}'
@@ -254,10 +276,11 @@ console.log(paper.body.result);
 ├── main.js              # 编程式 API 入口（不经 HTTP 直接调用各接口）
 ├── interface.d.ts       # TypeScript 类型声明
 ├── module/              # API 模块：文件名下划线转路由斜杠（exam_list.js → /exam/list）
-│   ├── login.js / logoff.js
-│   ├── user_info.js / user_current.js / user_account.js
-│   ├── exam_list.js / homework_list.js / exam_paper_analysis.js / legacy_recent_exam.js
-│   └── exam_report_main.js / exam_check_sheet.js / legacy_*.js ...
+│   ├── login.js / logoff.js / user_info.js
+│   ├── exam_recent.js / exam_list.js / homework_list.js / exam_report_main.js
+│   ├── exam_paper_analysis.js / exam_paper_best_answer.js / exam_paper_url.js
+│   ├── exam_paper_score_rank.js / exam_score_distribution.js / exam_lost_topics.js
+│   └── exam_report_card.js / exam_score_gap.js / exam_knowledge_category.js / exam_knowledge_ratio.js
 ├── util/
 │   ├── request.js       # 手机端请求封装：auth 签名头、设备头、RC4 userId、token 注入、错误映射
 │   ├── crypto.js        # MD5 / UUID / Base64 / RC4（密码与 userId 加密）/ auth 签名
