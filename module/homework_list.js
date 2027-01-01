@@ -1,3 +1,5 @@
+// 注意：家长账号的 children_id 参数会被服务端忽略，只返回服务端当前孩子数据；
+// 切换孩子用 /child/switch，取练习/作业列表建议用 /zxb/homework/list。
 // 作业报告列表（手机端原生接口：POST https://www.zhixue.com/zhixuebao/report/getPageAllExamList，reportType=homework）
 // 参数：page_index=1、page_size=10、subject_code=''、children_id（家长账号子用户 id，可选）
 module.exports = (params, useAxios) => {

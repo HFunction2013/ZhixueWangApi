@@ -44,6 +44,8 @@ password = hex( RC4( 明文密码, "iflytek_pass_edp" ) )   // 小写十六进�
 ```
 
 > 与 native 实现保持一致，密文中若出现 `0x00` 字节会在该处截断后再转 hex。
+>
+> **注意（2027-01 实测）**：旧的 `POST /container/app/login?` 密码直连接口对真实账号已恒返回 `errorCode: 1002`（账号或密码错误），手机 App 实际改走了讯飞通行证 SSO 登录：`POST https://open.changyan.com/sso/v1/api`（`sso.account.login.captcha` 取 4 位图形验证码 → `sso.login.account.v2` 提交 RSA 加密密码与验证码 → `sso.extend.tgt` 取 `at`）→ `POST https://www.zhixue.com/container/app/login/casLogin`（`at` + `userId`）换取智学网 `token`。桌面端 `zhixuewang-desktop` 已按该链路实现；本仓库的 `/login` 仍保留旧直连实现，接入真实账号时请改用 SSO 换取 `token` 后把 `token` / `user_id` 传给其余接口。
 
 登录响应为统一网关包：
 
@@ -169,6 +171,26 @@ docker run -d --name zhixuewangapi -p 3000:3000 zhixuewangapi
 
 > `/user/current`、`/user/account` 已移除（它们只是 `/user/info` 的别名，并无独立上游接口）。
 
+### 家长账号切换孩子（学情报告必需）
+
+家长账号的 `/zhixuebao/report/*` 与 `/zxbReport/report/*` 都会**忽略 `childrenId` 参数**，只返回服务端当前孩子（`curChildId`）的数据（`/user/info` 返回）。切换孩子必须像手机 App 一样调用：
+
+| 接口 | 方法 | 参数 | 上游地址 | 说明 |
+| --- | --- | --- | --- | --- |
+| `/child/switch` | GET/POST | `child_id`（或 `childId`）、`token`、`user_id` | `GET https://www.zhixue.com/container/app/center/binds/setChangeChildren?userId=<孩子 id>` | 参数名是 `userId`；调用后轮询 `/user/info` 直到 `curChildId` 变为该孩子（约 1~2 秒生效） |
+
+### 学情报告 H5 接口（`/zxbReport/*`，2027-01 实测）
+
+手机 App 首页「学情报告」卡片跳转的是 H5 页面 `https://www.zhixue.com/htmStudentReport/`（接口前綴 `/zxbReport`，H5 以 `studentApp` tag 打开时部分路径为 `/zxbReport/stu`），请求头带 `token` + `sucUserToken` + `auth*` 签名头，`token` 同时放 query（GET）或表单（POST），**同一个请求只能放一次**（query 与表单都带会让 `academicYear` 返回 `errorCode 3001 Token过期`）。
+
+| 接口 | 方法 | 参数 | 上游地址 | 说明 |
+| --- | --- | --- | --- | --- |
+| `/zxb/academic/year` | POST | `token` | `POST https://www.zhixue.com/zxbReport/base/common/academicYear` | 学年列表 `result[{name,code,beginTime,endTime}]`（起止毫秒时间戳） |
+| `/zxb/exam/list` | POST | `page_index`、`page_size`、`exam_name`、可选 `start_school_year`/`end_school_year` | `POST https://www.zhixue.com/zxbReport/report/getPageAllExamList`（`reportType=exam`） | 考试列表；默认遍历全部学年合并去重；无数据学年 `40210` 按空处理 |
+| `/zxb/homework/list` | POST | `page_index`、`page_size`、`subject_code`、可选 `start_school_year`/`end_school_year` | `POST https://www.zhixue.com/zxbReport/report/getPageAllExamList`（`reportType=homework`） | 练习/作业列表；行字段 `examId,examName,examCreateDateTime,examType,score,standardTotalScore,hasExamReport,isSinglePublish...` |
+| `/zxb/report/main` | GET | `exam_id`、`token` | `GET https://www.zhixue.com/zxbReport/report/exam/getReportMain?examId=` | **真实分数**：`result.paperList[{paperId,subjectName,subjectCode,userScore,standardScore}]` + `result.totalScore{userScore,standardScore}`；未发布返回 200 空响应（已转为 `errorCode 40210`），无权限 `40201` |
+| `/zxb/homework/subjects` | GET | `token` | `GET https://www.zhixue.com/zxbReport/report/getSupportHomeworkAndPriSubject` | `result{issupportHomework,subjectList[{name,code}]}`（科目编码：01语文 02数学 03英语 03A英语附加 05物理 12历史 13生物学 14地理 239道德与法治） |
+
 ### 考试 / 作业报告
 
 | 接口 | 方法 | 关键参数 | 上游接口（基址） | APK 源码 | 说明 |
@@ -192,7 +214,7 @@ docker run -d --name zhixuewangapi -p 3000:3000 zhixuewangapi
 
 | 旧路由 | 原上游路径 | 处理原因 / 替代 |
 | --- | --- | --- |
-| `/exam/report/main`（原 zxbReport） | `/zxbReport/report/exam/getReportMain` | APK 无此调用；已改为手机端 `getRecentAllExamInfo` |
+| ~~`/exam/report/main`（原 zxbReport）~~ | `/zxbReport/report/exam/getReportMain` | **2027-01 更正**：该路径确实是手机 App「学情报告」H5 的接口（见上方「学情报告 H5 接口」），且是唯一直接返回各科 `userScore/standardScore` 与总分的接口；此前「APK 无此调用」的判断有误（它由 H5 JS 发起而非原生） |
 | `/exam/check/sheet`、`/legacy/check/sheet` | `/zxbReport/report/paper/getCheckSheet`、`/zhixuebao/report/checksheet/` | APK 没有独立答题卡 JSON 接口；手机端通过 `/study/home/menu?tag=STU_ZXB_PAPER` 拿 H5 地址 → `/exam/paper/url` |
 | `/exam/subject/diagnosis` | `/zxbReport/report/exam/getSubjectDiagnosis` | APK 无此路径 |
 | `/exam/points` | `/zxbReport/report/paper/getExamPointsAndScoringAbility` | APK 无此路径；改用 `/exam/paper/score/rank`、`/exam/knowledge/category`、`/exam/knowledge/ratio`、`/exam/score/distribution` |
